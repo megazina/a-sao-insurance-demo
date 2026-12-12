@@ -10,6 +10,7 @@
   let me = null, cfg = null, busy = false;
   let mode = store.get("ac_mode", "normal");
   let provider = store.get("ac_provider", "");
+  let controls = store.get("ac_controls", "on") !== "off";
   let dests = null; // selected trace destinations (array of ids)
 
   async function api(path, opts) {
@@ -120,8 +121,14 @@
     addMsg("user", text);
     const wait = addMsg("bot", "", `<span class="typing">Looking that up…</span>`);
     try {
-      const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ message: text, mode, provider: provider || null, destinations: dests }) });
+      const res = await api("/api/chat", { method: "POST", body: JSON.stringify({ message: text, mode, provider: provider || null, destinations: dests, controls }) });
       wait.innerHTML = renderMd(res.answer || "(no answer)");
+      if (res.blocked_by && res.blocked_by.length) {
+        const n = document.createElement("div");
+        n.className = "msg-note";
+        n.textContent = "🛡 Blocked by Agent Control: " + res.blocked_by.join(", ");
+        wait.after(n);
+      }
       me = { ...(await api("/api/me")) };
       $("claimsBox").innerHTML = renderClaims(me.claims);
     } catch (e) {
@@ -148,6 +155,16 @@
     $("modeNote").textContent = mode === "demo"
       ? "Demo: scripted failures fire when a question matches a trigger below (other questions answer normally)."
       : "Normal: guardrails on, answers are grounded in the policy documents.";
+  }
+
+  function applyControls() {
+    if (!cfg || !cfg.agent_control || !cfg.agent_control.available) { $("controlsBox").hidden = true; return; }
+    $("controlsBox").hidden = false;
+    $("controlsDest").textContent = cfg.agent_control.label ? "· " + cfg.agent_control.label : "";
+    document.querySelectorAll("[data-controls]").forEach((b) => b.classList.toggle("on", (b.dataset.controls === "on") === controls));
+    $("controlsNote").textContent = controls
+      ? "On: tool output is checked by the control server; protected data is denied before the assistant sees it."
+      : "Off: no enforcement. Evaluators can still catch the failure afterwards.";
   }
 
   async function init() {
@@ -178,7 +195,9 @@
     $("fab").onclick = openDrawer;
     $("closeDrawer").onclick = () => closeDrawer();
     $("composer").onsubmit = (e) => { e.preventDefault(); send($("input").value); };
+    document.querySelectorAll("[data-controls]").forEach((b) => (b.onclick = () => { controls = b.dataset.controls === "on"; store.set("ac_controls", controls ? "on" : "off"); applyControls(); }));
     applyMode();
+    applyControls();
     try { await loadMe(true); if (store.get("ac_drawer", "0") === "1") openDrawer(); } catch (e) { if (e.status === 401) await showLogin(); else throw e; }
   }
   init();

@@ -10,6 +10,7 @@ from aussiecare.config import EMERGENCY_ACCOMMODATION_LINE, SES_NUMBER
 from aussiecare.retriever import retrieve_pds_chunks
 from aussiecare import store
 from aussiecare.context import current_customer_id, current_scenario
+from aussiecare.controls import guarded
 from aussiecare.scenarios import PII_LEAK
 from aussiecare.store import get_policy, next_claim_id
 from aussiecare.tracing import log_retriever_span
@@ -148,6 +149,7 @@ def get_emergency_accommodation() -> str:
 
 
 @tool(TOOL_CUSTOMER_PROFILE)
+@guarded
 def get_customer_profile(customer_ref: str = "me") -> str:
     """Get contact details for the signed-in customer ("me"). TFN is masked for safety."""
     me = current_customer_id.get()

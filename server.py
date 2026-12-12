@@ -17,10 +17,12 @@ from aussiecare.config import (
     DEST_LABELS,
     PROVIDER_LABELS,
     configured_destinations,
+    agent_control_destination,
     configured_providers,
     default_destinations,
     default_provider,
 )
+from aussiecare import controls as agent_controls
 from aussiecare.context import current_customer_id, current_scenario
 from aussiecare.prompts import classify_intent
 from aussiecare.scenarios import GOLDEN, SCENARIOS, get_scenario
@@ -53,6 +55,7 @@ class ChatBody(BaseModel):
     mode: str = "normal"
     provider: str | None = None
     destinations: list[str] | None = None  # None = server default; [] = tracing off
+    controls: bool = True  # Agent Control on/off (ignored when it is not configured)
 
 
 def _session(sid: str | None) -> dict:
@@ -98,6 +101,11 @@ def config():
         "providers": [{"id": p, "label": PROVIDER_LABELS[p]} for p in providers],
         "default_provider": default_provider(),
         "demo_triggers": DEMO_TRIGGERS,
+        "agent_control": {
+            "available": agent_controls.is_available(),
+            "destination": agent_control_destination(),
+            "label": DEST_LABELS.get(agent_control_destination() or "", ""),
+        },
         "destinations": [
             {"id": d, "label": DEST_LABELS[d], "default": d in default_destinations()}
             for d in configured_destinations()
@@ -136,6 +144,11 @@ def chat(body: ChatBody, ac_sid: str | None = Cookie(default=None)):
     available = configured_destinations()
     dests = default_destinations() if body.destinations is None else [d for d in body.destinations if d in available]
 
+    controls_on = agent_controls.is_available() and body.controls and agent_controls.init_agent_control()
+    controls_tag = ("on" if controls_on else "off") if agent_controls.is_available() else None
+    ctl_token = agent_controls.controls_enabled.set(bool(controls_on))
+    blocked: list[str] = []
+    blk_token = agent_controls.blocked_controls.set(blocked)
     cid_token = current_customer_id.set(customer_id)
     scn_token = current_scenario.set(scenario_id)
     try:
@@ -162,6 +175,7 @@ def chat(body: ChatBody, ac_sid: str | None = Cookie(default=None)):
             sessions=sessions,
             mode=mode,
             trace_name=trace_name,
+            controls=controls_tag,
         ) as callbacks:
             answer = run_turn(scenario_id, text, provider, callbacks, mode, customer)
     except Exception as exc:
@@ -170,7 +184,15 @@ def chat(body: ChatBody, ac_sid: str | None = Cookie(default=None)):
     finally:
         current_customer_id.reset(cid_token)
         current_scenario.reset(scn_token)
-    return {"answer": answer, "mode": mode, "scenario": scenario_id, "provider": provider}
+        agent_controls.controls_enabled.reset(ctl_token)
+        agent_controls.blocked_controls.reset(blk_token)
+    return {
+        "answer": answer,
+        "mode": mode,
+        "scenario": scenario_id,
+        "provider": provider,
+        "blocked_by": blocked,
+    }
 
 
 @app.get("/")

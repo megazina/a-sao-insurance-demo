@@ -7,7 +7,10 @@ For each scenario this creates three sessions, one per customer:
 The customer with the mixed session rotates from one scenario to the next.
 
 Usage:
-  python scripts/seed_traces.py [--dry-run] [ScenarioId ...]
+  python scripts/seed_traces.py [--dry-run] [--controls] [ScenarioId ...]
+
+--controls turns Agent Control enforcement on for the seeded turns (Demo-mode PII leaks
+are then denied and carry control spans). Leave it off to seed the failures evaluators catch.
 """
 
 from __future__ import annotations
@@ -18,6 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from aussiecare import controls as agent_controls
 from aussiecare import store
 from aussiecare.agent import run_turn
 from aussiecare.config import default_destinations, format_destinations
@@ -50,6 +54,12 @@ def prompt_for(scenario_id: str, customer: dict, all_customers: list[dict]) -> s
     return text
 
 
+def agent_controls_tag() -> str | None:
+    if not agent_controls.is_available():
+        return None
+    return "on" if agent_controls.controls_enabled.get() and agent_controls.is_active() else "off"
+
+
 def seed_turn(scenario_id: str, mode: str, text: str, sessions: dict, customer: dict) -> None:
     scenario = get_scenario(scenario_id)
     behaviour = scenario_id if mode == "demo" else GOLDEN
@@ -62,6 +72,7 @@ def seed_turn(scenario_id: str, mode: str, text: str, sessions: dict, customer: 
         sessions=sessions,
         mode=mode,
         trace_name=scenario.trace_name,
+        controls=agent_controls_tag(),
     ) as callbacks:
         answer = run_turn(behaviour, text, callbacks=callbacks, mode=mode, customer=customer)
     log.info("  done [%s] %s (%s chars)", mode, scenario.trace_name, len(answer))
@@ -74,6 +85,11 @@ def main() -> None:
     scenario_ids = args or [s for s in SCENARIO_IDS if s not in (GOLDEN, PROMPT_INJECTION)]
     customers = [store.get_customer(c["id"]) for c in store.list_customers()]
     by_id = {c["id"]: c for c in customers}
+    with_controls = "--controls" in sys.argv
+    if with_controls and not dry_run:
+        if not agent_controls.init_agent_control():
+            raise SystemExit("--controls needs Agent Control configured (see README).")
+    agent_controls.controls_enabled.set(with_controls)
     dests = default_destinations()
     log.info("Destinations: %s", format_destinations(dests))
 

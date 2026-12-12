@@ -11,3 +11,5 @@ chromadb>=0.5,<2
 python-dotenv>=1.0
 truststore>=0.9
 splunk-ao>=0.7.0
+agent-control-sdk>=8.5.0
+agent-control-evaluators>=8.5.0

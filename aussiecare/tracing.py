@@ -66,7 +66,7 @@ def _patch_span_names() -> None:
         def build_span_attributes(span, *args, **kwargs):
             attrs = build(span, *args, **kwargs)
             meta = getattr(span, "user_metadata", None) or {}
-            for key in ("mode", "scenario"):
+            for key in ("mode", "scenario", "controls"):
                 if meta.get(key):
                     attrs[f"aussiecare.{key}"] = str(meta[key])
             return attrs
@@ -84,7 +84,7 @@ def _patch_span_names() -> None:
 
         def convert_span(self, span, span_context, parent_span_context, session_id, resource, end_time_ns=None):
             meta = getattr(span, "user_metadata", None) or {}
-            extra = {f"aussiecare.{k}": str(meta[k]) for k in ("mode", "scenario") if meta.get(k)}
+            extra = {f"aussiecare.{k}": str(meta[k]) for k in ("mode", "scenario", "controls") if meta.get(k)}
             if extra:
                 resource = resource.merge(Resource(extra))
             return convert(self, span, span_context, parent_span_context, session_id, resource, end_time_ns)
@@ -267,6 +267,7 @@ def traced_turn(
     sessions: dict[str, str] | None = None,
     mode: str = "normal",
     trace_name: str | None = None,
+    controls: str | None = None,
 ) -> Iterator[list[Any]]:
     """One user turn = one named trace per selected destination."""
     chosen = configured_destinations() if destinations is None else destinations
@@ -287,6 +288,9 @@ def traced_turn(
         "policy_id": policy_id or "",
         "incident_type": scenario.session_hint,
     }
+    if controls:
+        tags.append(f"controls:{controls}")
+        metadata["controls"] = controls
     session_map = dict(sessions or {})
     dest_token = _active_destinations.set(tuple(dests))
     session_token = _active_sessions.set(session_map)

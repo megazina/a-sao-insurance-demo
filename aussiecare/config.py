@@ -190,3 +190,39 @@ def default_provider() -> str | None:
     if preferred in available:
         return preferred
     return available[0]
+
+
+# --- Agent Control (runtime guardrails) ---
+# Enforcement runs against ONE destination (agent_control.init is process-global).
+# The other destination stays tracing-only. Off unless URL + destination creds exist.
+
+AGENT_CONTROL_URL = os.getenv("AGENT_CONTROL_URL", "").strip()
+AGENT_CONTROL_AGENT_NAME = os.getenv("AGENT_CONTROL_AGENT_NAME", "aussiecare-copilot").strip()
+AGENT_CONTROL_TARGET_TYPE = os.getenv("AGENT_CONTROL_TARGET_TYPE", "log_stream").strip()
+# The Splunk gateway reserves Authorization, so the runtime token travels on its own header (JWT mode).
+AGENT_CONTROL_RUNTIME_TOKEN_HEADER = (
+    os.getenv("AGENT_CONTROL_RUNTIME_TOKEN_HEADER", "").strip() or "X-Agent-Control-Runtime-Token"
+)
+os.environ.setdefault("AGENT_CONTROL_RUNTIME_AUTH_MODE", "jwt")
+os.environ.setdefault("AGENT_CONTROL_RUNTIME_TOKEN_HEADER", AGENT_CONTROL_RUNTIME_TOKEN_HEADER)
+_AC_HEADER_DEFAULTS = {DEST_SAAS: "X-SF-Token", DEST_ONPREM: "Splunk-AO-API-Key"}
+
+
+def agent_control_destination() -> str | None:
+    """Destination Agent Control enforces against, or None when disabled."""
+    if os.getenv("AGENT_CONTROL_ENABLED", "true").strip().lower() in ("0", "false", "no", "off"):
+        return None
+    if not AGENT_CONTROL_URL:
+        return None
+    dest = os.getenv("AGENT_CONTROL_DESTINATION", DEST_SAAS).strip().lower()
+    return dest if dest in configured_destinations() else None
+
+
+def agent_control_api_key(dest: str) -> str | None:
+    if dest == DEST_SAAS:
+        return _CREDENTIALS.get("SPLUNK_AO_O11Y_TOKEN") or _CREDENTIALS.get("SPLUNK_AO_O11Y_API_TOKEN")
+    return _CREDENTIALS.get("SPLUNK_AO_API_KEY")
+
+
+def agent_control_api_key_header(dest: str) -> str:
+    return os.getenv("AGENT_CONTROL_API_KEY_HEADER", "").strip() or _AC_HEADER_DEFAULTS[dest]

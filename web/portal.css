@@ -159,3 +159,7 @@ body.drawer-open .fab { display: none; }
   .hello h1 { font-size: 30px; } .hello { flex-direction: column; }
   .brand-name { display: none; }
 }
+
+.seg button.on[data-controls="on"] { background: #2f6fed; }
+.p-sub span { text-transform: none; font-weight: 400; opacity: .7; }
+.msg-note { align-self: flex-start; margin: -6px 0 0 4px; font-size: 13px; color: #2f6fed; }
